@@ -57,3 +57,187 @@ python profileVehicleCommunities.py
 python attachVehicleNames.py
 python analyzeBodyTypes.py
 ```
+
+# Vehicle Clustering Comparison and Interpretation
+
+## Overview
+
+This analysis compares clustering methods on the same 10,000 vehicles and 51-feature representation:
+
+- **K-Means, k=3**: the existing partition, with three centroid-based groups.
+- **Hierarchical, Ward, k=3**: a bottom-up hierarchy cut to produce three groups. Ward's linkage merges groups to limit the increase in within-cluster variance.
+- **Leiden, k=20 nearest-neighbor graphs**: the existing graph partitions, using Euclidean, Manhattan, or Cosine neighbor relationships.
+- **Louvain, k=20 nearest-neighbor graphs**: newly computed graph partitions on those same three metric-specific graphs.
+
+The neighbor graphs are undirected and unweighted: an edge is kept when either vehicle selects the other among its 20 nearest neighbors. Leiden and Louvain choose the number of communities from the graph; they were not constrained to return three.
+
+The clustering inputs are the shared, preprocessed 51-feature matrix used by K-Means. Readable vehicle details, including make, model, and body type where available, are used to describe clusters after clustering; they are not extra clustering inputs. Numeric differences below are expressed in standard-deviation units relative to the dataset. Category enrichment compares a category's share within a cluster with its share in the full dataset.
+
+## Method comparison
+
+| Method | Clusters | Sampled Euclidean silhouette | Davies-Bouldin | Calinski-Harabasz | Graph modularity |
+|---|---:|---:|---:|---:|---:|
+| K-Means, k=3 | 3 | **0.332** | **1.263** | **3,979.1** | — |
+| Hierarchical, Ward, k=3 | 3 | 0.312 | 1.363 | 3,306.5 | — |
+| Leiden, Euclidean | 55 | 0.124 | 1.416 | 511.1 | 0.9284 |
+| Leiden, Manhattan | 57 | 0.107 | 1.527 | 454.5 | 0.9292 |
+| Leiden, Cosine | 56 | **0.146** | 1.459 | 513.4 | **0.9319** |
+| Louvain, Euclidean | 58 | 0.132 | 1.400 | **514.8** | 0.9279 |
+| Louvain, Manhattan | 52 | 0.085 | 1.571 | 472.0 | 0.9278 |
+| Louvain, Cosine | 56 | 0.142 | 1.409 | 513.1 | 0.9303 |
+
+Silhouette was calculated on the same random sample of 2,000 vehicles (seed 42) for all methods; higher is better. Davies-Bouldin was calculated on all vehicles; lower is better. Calinski-Harabasz was also calculated on all vehicles; higher is better. Graph modularity is reported only for graph partitions, on the corresponding unweighted k-nearest-neighbor graph.
+
+### How to read the comparison
+
+- **For a three-segment solution, K-Means is the strongest of the two k=3 results on these metrics.** It has a higher sampled silhouette, lower Davies-Bouldin score, and higher Calinski-Harabasz score than Ward. Ward is nevertheless similar in broad profile and agrees with K-Means on many assignments.
+- **The graph methods answer a different question.** Leiden and Louvain find dozens of communities (52–58 here), rather than dividing the dataset into three broad segments. Their silhouette and Calinski-Harabasz values should not be read as a direct, equal-count contest with the k=3 methods: both scores depend on the partition, including its number of groups.
+- **Cosine produces the strongest graph results in this run.** Leiden-Cosine has the highest graph modularity (0.9319) and sampled graph-method silhouette (0.146). Louvain-Cosine is close (0.9303 modularity; 0.142 silhouette). This suggests cosine-neighbor structure is useful for discovering smaller communities in this feature space; it does not mean that these many communities are preferable to three clusters for every project goal.
+- **Manhattan is weakest among these graph variants on the reported feature-space scores.** Louvain-Manhattan has the lowest silhouette (0.085) and highest Davies-Bouldin score (1.571) of the methods shown.
+- **Modularity and feature-space scores measure different things.** A high modularity indicates that a graph partition keeps many edges within communities relative to a graph null model. It is not directly comparable to silhouette or a guarantee that the communities have simple, sharply separated numeric profiles.
+
+## Agreement between methods
+
+Adjusted Rand Index (ARI) measures similarity between two partitions while accounting for chance; 1 means identical assignments and values near 0 indicate little agreement. Cluster IDs are arbitrary, so agreement is assessed from memberships, not matching numeric IDs.
+
+The highest pairwise ARIs are:
+
+| Method pair | ARI |
+|---|---:|
+| Leiden-Cosine vs. Louvain-Cosine | **0.804** |
+| Louvain-Euclidean vs. Louvain-Cosine | 0.748 |
+| K-Means k=3 vs. Ward k=3 | **0.741** |
+| Leiden-Euclidean vs. Louvain-Euclidean | 0.731 |
+| Leiden-Cosine vs. Louvain-Euclidean | 0.728 |
+
+The cosine Leiden/Louvain pair's relatively high ARI shows that two different community-detection algorithms found substantially similar structure on that graph. The 0.741 ARI between K-Means and Ward indicates meaningful overlap between the three-group solutions, but not identical boundaries. Graph partitions have low ARI with the three-group partitions (at most about 0.059 in the reported comparisons), consistent with their much finer granularity.
+
+## Are the Leiden and Louvain communities meaningful?
+
+**Short answer: many communities show useful vehicle-type structure, and the same-metric Leiden and Louvain runs recover substantially similar partitions. However, the low feature-space silhouette scores and the very small communities mean the results should be treated as exploratory subgroups, not as dozens of equally well-separated, definitive vehicle segments.**
+
+### Direct comparison on the same k=20 graph
+
+| Neighbor metric | Leiden communities | Louvain communities | Leiden-vs-Louvain ARI | Leiden / Louvain modularity | Leiden / Louvain sampled silhouette |
+|---|---:|---:|---:|---:|---:|
+| Euclidean | 55 | 58 | 0.731 | 0.9284 / 0.9279 | 0.124 / 0.132 |
+| Manhattan | 57 | 52 | 0.717 | 0.9292 / 0.9278 | 0.107 / 0.085 |
+| Cosine | 56 | 56 | **0.804** | **0.9319** / 0.9303 | **0.146** / 0.142 |
+
+ARI compares full partitions without requiring the cluster IDs to match. The matched-metric ARIs (0.717–0.804) show substantial shared structure, especially for cosine, while leaving room for different boundaries and splits/merges. The algorithms are not producing identical assignments. Leiden-Cosine and Louvain-Cosine are the strongest cross-algorithm agreement in this comparison.
+
+### Do communities align with recognizable vehicle categories?
+
+The most common overall body type is **SUV / Crossover (49.5% of vehicles)**. For each graph partition, take the most common body type separately within each community, then calculate the share of all vehicles belonging to their own community's majority body type. This weighted majority share is 70.5–72.9% across the six partitions. This is a descriptive check of body-type organization, not a clustering input score or a purity target; it is higher than the 49.5% overall-majority baseline, indicating that communities often collect similar body types.
+
+| Neighbor metric | Leiden weighted majority body-type share | Leiden communities at least 70% one body type | Louvain weighted majority body-type share | Louvain communities at least 70% one body type |
+|---|---:|---:|---:|---:|
+| Euclidean | 72.9% | 37 / 55 | 72.7% | 38 / 58 |
+| Manhattan | 70.7% | 36 / 57 | 70.5% | 32 / 52 |
+| Cosine | 72.2% | 33 / 56 | 72.4% | 37 / 56 |
+
+For example, large Euclidean communities include one with 819 vehicles that is 60% sedan and another with 458 vehicles that is 78% SUV / Crossover. The largest Cosine-Leiden community has 740 vehicles and is 56% sedan; another has 459 vehicles and is 79% SUV / Crossover. These are coherent but not pure groups: the remaining vehicles in each community have other body types.
+
+### Important caveats
+
+- **Feature-space separation is modest.** The sampled Euclidean silhouettes for graph partitions range from 0.085 to 0.146. These are much lower than the three-cluster results and signal overlapping groups when evaluated in the shared feature space. High graph modularity (about 0.928–0.932) indicates dense within-community connections relative to the graph null model; it does not contradict the modest silhouette because the two measures assess different structures.
+- **Community sizes vary and some are small.** The smallest detected communities contain just 24 vehicles for Euclidean and Manhattan, and 31 for cosine (0.24–0.31% of this dataset). A pattern in a small group may be sensitive to data changes or graph construction. Consider setting a minimum community size or merging/inspecting small groups before presenting them as stable market segments.
+- **Body type is only one descriptive lens.** Body-type majority is useful evidence of recognizable structure, but does not show that every community has a unique business meaning. Some communities may instead be defined by year, powertrain, make/model, or numeric specifications. Check the detailed numeric and categorical profiles before assigning a name.
+- **Do not match community IDs across algorithms.** Cluster numbers are arbitrary. Compare full partitions with ARI or compare each community's profile, rather than assuming “cluster 4” in Leiden corresponds to “cluster 4” in Louvain.
+- **The graph setup matters.** These conclusions are specific to an undirected, unweighted 20-nearest-neighbor graph, the current feature representation, and the selected distance metric. Different neighbor counts, edge weights, or preprocessing may change the result.
+
+### Takeaway
+
+For graph-based exploration, **Cosine is the most convincing metric in this run**: it has the highest Leiden/Louvain agreement (ARI 0.804), highest Leiden modularity (0.9319), and highest graph-method silhouette (0.146), with a similar Louvain silhouette (0.142). Euclidean is a reasonable alternative and has the highest weighted body-type majority share for Leiden (72.9%). Manhattan is less compelling on the feature-space silhouette and body-type concentration measures.
+
+These results support describing Leiden and Louvain communities as **meaningful exploratory neighborhoods with recognizable category structure**, particularly for cosine, but not as clean, fully separated segments. If you need robust labels for every vehicle, use the three-cluster K-Means/Ward analyses as the broad segmentation and use graph communities to discover finer subgroups for follow-up review.
+
+## Statistical uncertainty and resampling stability
+
+The method scores above are point estimates, not significance tests. The
+included resampling tables record two complementary analyses:
+
+1. **Paired bootstrap of silhouette differences.** Each replicate draws 1,000 vehicle rows with replacement and evaluates every saved partition on the same sampled rows. The partitions are held fixed, so these percentile intervals quantify uncertainty in the sampled silhouette comparison for the current fitted partitions; they do not measure how much the algorithms change when refit. The paired difference is reported as the first named method minus the second. The output includes ordinary 95% percentile intervals and Bonferroni-adjusted familywise intervals for the four planned comparisons. An interval excluding zero is evidence of a difference in sampled silhouette under this procedure, not proof that one clustering is scientifically or practically better. These are bootstrap intervals, not a model-based test of the underlying clustering algorithms.
+2. **Subsample refit stability.** Each replicate samples 80% of vehicles without replacement, reruns each method (including rebuilding each metric's k=20 graph on the subsample), then calculates ARI against the original partition restricted to those same vehicles. This estimates sensitivity to changes in the observed sample. Higher ARI means the rerun more closely recovers the original partition. The report gives the mean, median, standard deviation, 10th/90th percentiles, and range across the resamples. These ranges describe resampling variability and are not confidence intervals or p-values.
+
+The resampling runner and large pairwise distance matrices are omitted from
+this curated repository, so these CSVs are provided as existing results rather
+than a runnable bootstrap pipeline.
+
+### Results from this run
+
+The paired bootstrap used 200 replicates of 1,000 sampled vehicles. The stability analysis used 30 independent 80% subsamples.
+
+| Paired silhouette comparison (first minus second) | Mean difference | Ordinary 95% interval | Bonferroni familywise interval | Evidence of difference after correction? |
+|---|---:|---:|---:|---|
+| K-Means k=3 minus Ward k=3 | +0.0255 | [+0.0151, +0.0342] | **[+0.0118, +0.0364]** | **Yes, K-Means higher on this score** |
+| Leiden Euclidean minus Louvain Euclidean | -0.0085 | [-0.0338, +0.0161] | [-0.0398, +0.0186] | No clear difference |
+| Leiden Manhattan minus Louvain Manhattan | +0.0139 | [-0.0033, +0.0332] | [-0.0107, +0.0350] | No clear difference |
+| Leiden Cosine minus Louvain Cosine | +0.0091 | [-0.0105, +0.0290] | [-0.0128, +0.0357] | No clear difference |
+
+Among these comparisons, only K-Means versus Ward has a familywise interval that excludes zero. Thus, for the current three-cluster partitions and this sampled Euclidean silhouette, K-Means scores higher than Ward under the bootstrap procedure. The graph-method intervals all include zero: this analysis does **not** show that Leiden has a higher silhouette than Louvain, or vice versa, for any of the three metrics.
+
+The subsample-refit ARI results are:
+
+| Method | Mean ARI vs. original | Median ARI | 10th–90th percentile |
+|---|---:|---:|---:|
+| K-Means k=3 | **0.995** | 0.996 | 0.990–0.999 |
+| Hierarchical Ward k=3 | 0.775 | 0.800 | 0.651–0.910 |
+| Leiden Euclidean | 0.688 | 0.679 | 0.639–0.751 |
+| Leiden Manhattan | 0.716 | 0.719 | 0.676–0.760 |
+| Leiden Cosine | **0.735** | 0.735 | 0.699–0.775 |
+| Louvain Euclidean | 0.722 | 0.718 | 0.698–0.754 |
+| Louvain Manhattan | 0.733 | 0.744 | 0.670–0.775 |
+| Louvain Cosine | 0.730 | 0.731 | 0.698–0.766 |
+
+K-Means' three-way partition is highly reproducible under these subsamples. Ward is less stable, with more variation between resamples. Leiden and Louvain communities have moderate resampling stability (mean ARI about 0.69–0.74), rather than near-identical recovery. Cosine is the most stable Leiden metric in this run, but its stability is close to Louvain's cosine result; this does not establish a significant stability advantage.
+
+**Conclusion:** the evidence supports a stable K-Means k=3 solution and a higher K-Means silhouette than Ward in this bootstrap comparison. Leiden and Louvain both recover some repeatable graph structure, but their communities are less stable than K-Means' broad partition, and the bootstrap did not distinguish their silhouette scores within any matched metric. This supports using graph communities for exploratory subgroups, with caution about presenting each community as a definitive segment. The number of replicates is modest, particularly for precise interval tails; treat these as useful evidence, not a final confirmatory study.
+
+Outputs:
+
+- [`bootstrap_silhouette_intervals.csv`](./bootstrap_silhouette_intervals.csv): bootstrap means and 95% percentile intervals by method.
+- [`bootstrap_silhouette_differences.csv`](./bootstrap_silhouette_differences.csv): paired bootstrap intervals for K-Means vs. Ward and Leiden vs. Louvain within each graph metric.
+- [`subsample_stability_summary.csv`](./subsample_stability_summary.csv): summary ARI stability for each method.
+- [`subsample_stability_replicates.csv`](./subsample_stability_replicates.csv): per-resample ARI observations.
+
+Resampling evidence supports robustness to these particular perturbations; it cannot establish that discovered groups are objectively true or useful for a downstream decision. Interpret it together with the cluster profiles and the project's substantive goals.
+
+## What the three-cluster results describe
+
+The cluster numbers below are local to each method and do not imply that, for example, cluster 0 from one method is identical to cluster 0 from another.
+
+### K-Means, k=3
+
+| Cluster | Vehicles | Profile highlights |
+|---|---:|---|
+| 0 | 5,203 (52.0%) | Lower engine displacement (-0.72 SD) and horsepower (-0.70 SD), with higher highway fuel economy (+0.68 SD). Trax, EcoSport, and Envision are among the enriched models (about 1.9x their dataset shares). |
+| 1 | 3,560 (35.6%) | Higher horsepower (+1.01 SD) and displacement (+0.90 SD), with lower highway fuel economy (-0.79 SD). Atlas, Pacifica, and Durango are among the enriched models (about 2.7x). |
+| 2 | 1,237 (12.4%) | Much older vehicles (mean year 2010.47 vs. 2017.76 overall) and higher mileage (+2.05 SD), with lower city fuel economy (-0.61 SD). Town & Country, Impala, and Odyssey are enriched. |
+
+### Hierarchical, Ward, k=3
+
+| Cluster | Vehicles | Profile highlights |
+|---|---:|---|
+| 0 | 5,505 (55.1%) | Lower displacement (-0.69 SD) and horsepower (-0.67 SD), with higher highway fuel economy (+0.64 SD). Civic, Trax, and Sentra are enriched (about 1.8x). |
+| 1 | 3,784 (37.8%) | Higher horsepower (+0.90 SD) and displacement (+0.81 SD), with lower highway fuel economy (-0.72 SD). Challenger, Murano, and Pacifica are enriched (about 2.6x). |
+| 2 | 711 (7.1%) | Older vehicles (mean year 2009.43 vs. 2017.76 overall) and higher mileage (+2.17 SD), with lower highway fuel economy (-1.09 SD). Liberty, RAM 1500, and Transit Passenger are enriched. |
+
+### Interpretation
+
+Both three-cluster methods separate a broad lower-power / more-efficient group, a higher-power / larger-displacement group, and a smaller group of older, higher-mileage vehicles. This recurring pattern is consistent with those feature dimensions contributing strongly to the partition. Ward's third cluster is smaller than K-Means' (7.1% vs. 12.4%); its older average year and higher mileage indicate a more concentrated high-mileage subset in this run.
+
+These are **descriptive associations**, not causal explanations of why an individual car was assigned to a group. An unsupervised algorithm assigns vehicles based on distances and/or graph connections across the full input feature set, not just the few strongest differences shown above. A model's enrichment is a useful description, but not proof that the model name or body type caused the assignment.
+
+## Why the methods differ
+
+- **K-Means** repeatedly assigns vehicles to the nearest of three centroids and updates those centroids. It is a useful choice when exactly three broad segments are needed. It favors compact groups around centers and can be affected by the shape, scaling, and relative influence of the input features.
+- **Hierarchical clustering** starts with small groups and successively merges the pair that causes the smallest increase in within-group variance. Cutting the resulting hierarchy at three groups makes the output count comparable to K-Means, but its merge decisions can yield different boundaries and group balance.
+- **Leiden and Louvain** operate on neighbor relationships rather than assigning each vehicle to one of three feature-space centroids. They look for dense groups of connected neighbors and determine the community count from graph structure. With 20 neighbors per vehicle, local similarity patterns can reveal finer communities, such as a subgroup of similar models, even when those groups are small.
+- **Distance metric** changes which vehicles are neighbors. Euclidean emphasizes straight-line distance in the represented feature space; Manhattan sums per-feature absolute differences; Cosine emphasizes vector direction (relative feature pattern). This changes the graph and therefore its communities. Metric choice and feature representation should be considered together.
+
+
+## Output files
+
+- [K-Means cluster profiles](./reportKmeansProfiles.png), [t-SNE plot](./reportTsneClusters.png), and [hierarchical-cut metrics plot](./reportWardCutMetrics.png) are included as figures.
+- `hierarchical_ward_k3_labels.npy` and `louvain_*_k20_labels.npy` are included as saved labels in the original feature-row order.
